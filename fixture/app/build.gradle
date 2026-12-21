@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' }
+def vc = (project.findProperty('labVersionCode') ?: '2') as int
+android {
+    namespace 'lab.upgrade'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'lab.upgrade'
+        minSdk 24; targetSdk 34
+        versionCode vc; versionName "lab-${vc}"
+        buildConfigField 'int', 'LAB_VC', "${vc}"
+    }
+    buildFeatures { buildConfig true }
+    buildTypes { release { signingConfig signingConfigs.debug; debuggable true; minifyEnabled false } }
+}
