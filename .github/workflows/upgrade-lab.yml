@@ -1,0 +1,59 @@
+name: Synthetic Android upgrade lab R1
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GITHUB_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Guard and selftest
+        run: |
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          python3 scripts/check.py --selftest
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build synthetic APK pair
+        working-directory: fixture
+        run: |
+          mkdir -p ../apks
+          for vc in 2 4; do
+            gradle --no-daemon assembleRelease -PlabVersionCode=$vc
+            cp app/build/outputs/apk/release/app-release.apk ../apks/app-v$vc.apk
+          done
+          sdk="${ANDROID_HOME:?}/build-tools/34.0.0"
+          "$sdk/apksigner" verify --print-certs ../apks/app-v2.apk > ../cert2.txt
+          "$sdk/apksigner" verify --print-certs ../apks/app-v4.apk > ../cert4.txt
+          diff <(grep 'certificate SHA-256 digest:' ../cert2.txt) <(grep 'certificate SHA-256 digest:' ../cert4.txt)
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          ram-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-load
+          script: bash scripts/run_lab.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-lab-evidence
+          path: |
+            logs/
+            cert2.txt
+            cert4.txt
+          retention-days: 7
