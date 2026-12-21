@@ -43,13 +43,19 @@ probe(){ local mode=$1 vc=$2 added=$3 label=$4 req; req=$(nonce)
 settle(){ A shell am force-stop "$P"; A shell sync; }
 snapshot(){ local out; out=$(A emu avd snapshot "$1" "$2"); printf '%s\n' "$out"; [[ "$out" == *OK* && "$out" != *KO* ]]; }
 # Boot completion alone does not guarantee the package and user are ready.
+unlocked_user0(){
+ awk '/^[[:space:]]*UserInfo\{/ { active=($0 ~ /^[[:space:]]*UserInfo\{0:/); next }
+ active && /^[[:space:]]*State:/ { n++; if ($2=="RUNNING_UNLOCKED" && NF==2) good++ }
+ END { exit !(n==1 && good==1) }'
+}
 boot(){
  local want=$1 label=$2 i state user unlocked path resolved version
  timeout 180 adb -s "$ANDROID_SERIAL" wait-for-device
  for ((i=0;i<180;i++)); do
    state=$(A shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') || state=''
    user=$(A shell am get-current-user 2>/dev/null | tr -d '\r') || user=''
-   unlocked=$(A shell cmd user is-user-unlocked 0 2>/dev/null | tr -d '\r') || unlocked=''
+   unlocked=false
+   if A shell dumpsys user 2>/dev/null | tr -d '\r' | unlocked_user0; then unlocked=true; fi
    path=$(A shell pm path --user 0 "$P" 2>/dev/null | tr -d '\r') || path=''
    resolved=$(A shell cmd package resolve-activity --brief --user 0 -n "$P/.MainActivity" 2>/dev/null | tr -d '\r') || resolved=''
    version=$(vcode 2>/dev/null | tr -d '\r') || version=''
